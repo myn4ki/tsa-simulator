@@ -43,6 +43,7 @@ async function useRandom(code){
   const btn = $("#btn-gen");
   const status = $("#gen-status");
   btn.disabled = true; btn.textContent = "Đang ghép…";
+  $("#btn-begin").disabled = true;
   status.textContent = BANK ? "Đang ghép đề…" : "Đang tải ngân hàng đề (lần đầu hơi lâu)…";
   try{
     const exam = await generateExam(code);
@@ -54,6 +55,7 @@ async function useRandom(code){
     status.textContent = "Không ghép được đề: " + e.message;
   }finally{
     btn.disabled = false; btn.textContent = "Ghép đề";
+    $("#btn-begin").disabled = !EXAM;
   }
 }
 

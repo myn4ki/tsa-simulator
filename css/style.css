@@ -377,3 +377,4 @@ body.dd-dragging,body.dd-dragging *{cursor:grabbing!important;user-select:none}
 .site-foot p{margin:0 0 6px}
 .site-foot a{color:var(--blue);font-weight:600;text-decoration:none}
 .site-foot a:hover{text-decoration:underline}
+.btn-primary:disabled{opacity:.55;cursor:wait;transform:none;box-shadow:none}
