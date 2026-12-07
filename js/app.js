@@ -118,9 +118,10 @@ function buildNav(popIdx){
     else if(isAnswered(q)) c.classList.add("answered");
     if(R().flagged.has(q.id)) c.classList.add("flagged");
     if(i===popIdx) c.classList.add("pop");
-    c.onclick = ()=>goto(i);
+    c.onclick = ()=>{ goto(i); closeSheet(); };
     g.appendChild(c);
   });
+  $("#m-count").textContent = `${cur+1}/${QS().length}`;
   const done = QS().filter(isAnswered).length, tot = QS().length;
   $("#done-count").textContent = `${done}/${tot}`;
   const pct = Math.round(done/tot*100);
@@ -130,6 +131,10 @@ function buildNav(popIdx){
 
 /* ===================== Render question ===================== */
 let lastPsg = null;
+let psgCollapsed = false;   // màn hình hẹp: thu gọn bài đọc
+/* Màn hình hẹp: danh sách câu + thời gian + nộp bài nằm trong ngăn kéo từ dưới lên */
+function openSheet(){ document.body.classList.add("sheet-open"); }
+function closeSheet(){ document.body.classList.remove("sheet-open"); }
 function getPassage(q){
   if(!q || !q.passageId) return null;
   return (part().passages || []).find(p=>p.id===q.passageId) || null;
@@ -140,7 +145,10 @@ function render(){
   const psg = getPassage(q);
   const pnode = $("#q-passage"), scw = $("#question-scroll");
   if(psg){
-    pnode.innerHTML = `<div class="psg-title">${psg.title || "Đọc đoạn trích sau và trả lời câu hỏi"}</div><div class="psg-body">${psg.html}</div>`;
+    pnode.innerHTML = `<div class="psg-title"><span>${psg.title || "Đọc đoạn trích sau và trả lời câu hỏi"}</span>`
+      + `<button class="psg-toggle" type="button"></button></div><div class="psg-body">${psg.html}</div>`;
+    pnode.classList.toggle("collapsed", psgCollapsed);
+    pnode.querySelector(".psg-toggle").onclick = ()=>{ psgCollapsed = !psgCollapsed; pnode.classList.toggle("collapsed", psgCollapsed); };
     scw.classList.add("has-passage");
     if((psg.id||null)!==lastPsg) pnode.scrollTop = 0;
     lastPsg = psg.id || null;
@@ -229,7 +237,17 @@ function ddDrag(node, q, value, fromSlot){
     if(e.button!==0) return;
     const a = R().answers[q.id];
     const sx=e.clientX, sy=e.clientY;
-    let ghost=null, over=null;
+    let ghost=null, over=null, lastY=sy, raf=0;
+    const pane = $("#question-pane");
+    // kéo sát mép trên/dưới vùng câu hỏi -> tự cuộn (màn hình nhỏ)
+    const autoScroll = ()=>{
+      const r = pane.getBoundingClientRect(), edge = 70;
+      let v = 0;
+      if(lastY > r.bottom-edge) v = Math.min(18, (lastY-(r.bottom-edge))/3);
+      else if(lastY < r.top+edge) v = -Math.min(18, ((r.top+edge)-lastY)/3);
+      if(v) pane.scrollBy({ top: v, behavior: "instant" });
+      raf = requestAnimationFrame(autoScroll);
+    };
     const box = node.closest("#q-answer") || document;
     const move = ev=>{
       if(!ghost){
@@ -242,10 +260,12 @@ function ddDrag(node, q, value, fromSlot){
         document.body.appendChild(ghost);
         node.classList.add("dragging");
         document.body.classList.add("dd-dragging");
+        raf = requestAnimationFrame(autoScroll);
         picked = null;
         box.querySelectorAll(".dd-token.picked").forEach(t=>t.classList.remove("picked"));
       }
       ev.preventDefault();
+      lastY = ev.clientY;
       ghost.style.left = (ev.clientX-ghost.dataset.dx)+"px";
       ghost.style.top  = (ev.clientY-ghost.dataset.dy)+"px";
       const hit = document.elementFromPoint(ev.clientX, ev.clientY);
@@ -258,6 +278,7 @@ function ddDrag(node, q, value, fromSlot){
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
       if(!ghost) return;                       // chỉ là một cú bấm
+      cancelAnimationFrame(raf);
       ghost.remove(); node.classList.remove("dragging");
       document.body.classList.remove("dd-dragging");
       // chặn click phát sinh ngay sau khi thả
@@ -342,14 +363,16 @@ function updateTimerUI(){
   const t = Math.max(R().timeLeft,0);
   $("#total-timer").textContent = fmt(t);
   $("#total-timer").classList.toggle("warn", t<=300);
+  $("#m-timer").textContent = fmt(t);
+  $("#m-timer").classList.toggle("warn", t<=300);
 }
-function stopTimers(){ clearInterval(totalTimer); clearInterval(perqTimer); }
+function stopTimers(){ clearInterval(totalTimer); clearInterval(perqTimer); closeSheet(); }
 
 /* ===================== Start a part ===================== */
 function startPart(i){
   partIndex = i; cur = 0; picked = null;
   const p = part();
-  $("#header-section").textContent = "TSA - Phần thi " + p.name;
+  $("#header-section").innerHTML = `<span class="hs-long">TSA - Phần thi ${p.name}</span><span class="hs-short">${p.short || p.name}</span>`;
   $("#header-code").textContent = p.code || "";
   $("#side-part").textContent = p.short || p.name;
   const playable = PARTS.map((x,idx)=>({x,idx})).filter(o=>!o.x.locked && o.x.questions.length);
@@ -507,7 +530,11 @@ function init(){
   $("#btn-prev").onclick = ()=>goto(cur-1);
   $("#btn-next").onclick = ()=>goto(cur+1);
   $("#flag-btn").onclick = ()=>{ const id=QS()[cur].id; const f=R().flagged; f.has(id)?f.delete(id):f.add(id); render(); };
-  $("#btn-submit").onclick = askSubmit;
+  $("#btn-submit").onclick = ()=>{ closeSheet(); askSubmit(); };
+  $("#btn-sheet").onclick = openSheet;
+  $("#sheet-close").onclick = closeSheet;
+  $("#sheet-backdrop").onclick = closeSheet;
+  document.addEventListener("keydown", e=>{ if(e.key==="Escape") closeSheet(); });
   $("#confirm-cancel").onclick = ()=>$("#confirm-modal").classList.remove("show");
   $("#confirm-ok").onclick = ()=>doSubmit(false);
   $("#btn-restart").onclick = ()=>location.reload();   // giữ nguyên mã đề (#de=...)
