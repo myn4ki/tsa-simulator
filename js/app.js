@@ -486,7 +486,9 @@ function showResults(){
      <div class="score-card"><div class="big" id="sc-pct">0%</div><div class="lbl">Tỉ lệ chính xác</div></div>
      <div class="score-card"><div class="big">${totN}</div><div class="lbl">Tổng số câu</div></div>`;
   countUp($("#sc-correct"), totC, ""); countUp($("#sc-pct"), pct, "%");
-  sendScore(totC, totN);
+  const parts = {};
+  done.forEach(p=>{ parts[p.id] = { correct:rt[p.id].score.correct, total:rt[p.id].score.total }; });
+  sendScore(totC, totN, parts);
 
   const rev = $("#review-list"); rev.innerHTML="";
   let order=0;
@@ -563,13 +565,13 @@ async function flushQueue(){
   for(const rec of loadQueue()){ try{ await postScore(rec); }catch(e){ left.push(rec); } }
   saveQueue(left);
 }
-async function sendScore(correct, total){
+async function sendScore(correct, total, parts){
   if(scoreSent || !sheetUrl() || !STUDENT || !total) return;
   scoreSent = true;
   const st = $("#save-status");
   const rec = {
     id: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)),
-    at: new Date().toISOString(), name: STUDENT, correct, total,
+    at: new Date().toISOString(), name: STUDENT, correct, total, parts,
   };
   st.hidden = false; st.className = "save-status"; st.textContent = "Đang lưu kết quả…";
   try{
