@@ -76,9 +76,9 @@ function setExam(exam, mode){
       else if(q.type==="draganddrop") rt[p.id].answers[q.id]=q.slots.map(()=>null);
     });
   });
+  scoreSent = false; $("#save-status").hidden = true;
   // start screen
-  $("#start-name").textContent = EXAM.student;
-  $("#side-name").textContent = EXAM.student;
+  $("#side-name").textContent = STUDENT || "—";
   const total = PARTS.reduce((s,p)=> s + (p.locked?0:p.durationSeconds), 0);
   $("#start-total").textContent = Math.round(total/60) + " phút";
   const ov = $("#start-parts"); if(!ov) return; ov.innerHTML="";
@@ -486,6 +486,7 @@ function showResults(){
      <div class="score-card"><div class="big" id="sc-pct">0%</div><div class="lbl">Tỉ lệ chính xác</div></div>
      <div class="score-card"><div class="big">${totN}</div><div class="lbl">Tổng số câu</div></div>`;
   countUp($("#sc-correct"), totC, ""); countUp($("#sc-pct"), pct, "%");
+  sendScore(totC, totN);
 
   const rev = $("#review-list"); rev.innerHTML="";
   let order=0;
@@ -524,9 +525,74 @@ async function goHome(){
   $("#screen-start").scrollTop = 0;
 }
 
+/* ===================== Họ tên & lưu điểm lên Google Sheet ===================== */
+const NAME_KEY = "tsa.studentName", QUEUE_KEY = "tsa.pendingScores";
+let STUDENT = "";
+let scoreSent = false;   // mỗi lượt thi chỉ gửi một lần
+const sheetUrl = () => (window.TSA_CONFIG && window.TSA_CONFIG.sheetUrl || "").trim();
+
+function confirmName(){
+  const inp = $("#student-name"), note = $("#name-note");
+  const n = inp.value.replace(/\s+/g," ").trim();
+  if(n.length < 2){
+    inp.classList.add("invalid"); note.classList.add("err");
+    note.textContent = "Vui lòng nhập họ tên trước khi bắt đầu thi.";
+    inp.focus(); return false;
+  }
+  STUDENT = n; inp.value = n;
+  try{ localStorage.setItem(NAME_KEY, n); }catch(e){}
+  $("#side-name").textContent = n;
+  return true;
+}
+
+function loadQueue(){ try{ return JSON.parse(localStorage.getItem(QUEUE_KEY)) || []; }catch(e){ return []; } }
+function saveQueue(q){
+  try{ q.length ? localStorage.setItem(QUEUE_KEY, JSON.stringify(q.slice(-50))) : localStorage.removeItem(QUEUE_KEY); }catch(e){}
+}
+async function postScore(rec){
+  const res = await fetch(sheetUrl(), {
+    method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify(rec),
+  });
+  const txt = await res.text();
+  if(!res.ok || !txt.startsWith("ok")) throw new Error(txt.slice(0,120) || "HTTP " + res.status);
+}
+/* Gửi lại các kết quả lần trước chưa lưu được (mất mạng…) */
+async function flushQueue(){
+  if(!sheetUrl()) return;
+  const left = [];
+  for(const rec of loadQueue()){ try{ await postScore(rec); }catch(e){ left.push(rec); } }
+  saveQueue(left);
+}
+async function sendScore(correct, total){
+  if(scoreSent || !sheetUrl() || !STUDENT || !total) return;
+  scoreSent = true;
+  const st = $("#save-status");
+  const rec = {
+    id: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)),
+    at: new Date().toISOString(), name: STUDENT, correct, total,
+  };
+  st.hidden = false; st.className = "save-status"; st.textContent = "Đang lưu kết quả…";
+  try{
+    await postScore(rec);
+    st.className = "save-status ok"; st.textContent = "✓ Đã lưu kết quả của " + STUDENT + ".";
+  }catch(e){
+    console.warn("Không lưu được kết quả:", e);
+    saveQueue(loadQueue().concat(rec));
+    st.className = "save-status err";
+    st.textContent = "Chưa lưu được kết quả (có thể do mất mạng). Trang sẽ tự gửi lại lần sau bạn mở.";
+  }
+}
+
 /* ===================== Wire up ===================== */
 function init(){
-  $("#btn-begin").onclick = ()=>{ const n=nextPlayable(); startPart(n>=0?n:0); };
+  try{ $("#student-name").value = localStorage.getItem(NAME_KEY) || ""; }catch(e){}
+  if(!sheetUrl()) $("#name-note").textContent = "Họ tên sẽ hiển thị trên bài thi.";
+  $("#student-name").addEventListener("input", ()=>{
+    $("#student-name").classList.remove("invalid"); $("#name-note").classList.remove("err");
+  });
+  $("#student-name").addEventListener("keydown", e=>{ if(e.key==="Enter") $("#btn-begin").click(); });
+  $("#btn-begin").onclick = ()=>{ if(!confirmName()) return; const n=nextPlayable(); startPart(n>=0?n:0); };
+  flushQueue();
   $("#btn-prev").onclick = ()=>goto(cur-1);
   $("#btn-next").onclick = ()=>goto(cur+1);
   $("#flag-btn").onclick = ()=>{ const id=QS()[cur].id; const f=R().flagged; f.has(id)?f.delete(id):f.add(id); render(); };
